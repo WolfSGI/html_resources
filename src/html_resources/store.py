@@ -25,7 +25,7 @@ class Filestore:
             raise OSError(f"{directory} does not exist.")
         if not directory.is_dir():
             raise TypeError("Library base path must be a directory.")
-        if not base_path.is_absolute():
+        if not directory.is_absolute():
             raise ValueError("Base path needs to be absolute.")
         self.name = PurePosixPath(name)
         self.base_path = directory
@@ -61,7 +61,7 @@ class Filestore:
         stats = os.stat(full_path)
         content_type, encoding = guess_type(full_path)
         if not content_type:
-            content_type = "octet/steam"
+            content_type = "application/octet-stream"
         info = FileInfo(
             filepath=full_path,
             size=stats.st_size,

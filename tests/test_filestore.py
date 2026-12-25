@@ -11,8 +11,30 @@ RESOURCES = HERE / "resources"
 OTHER_RESOURCES = HERE / "other_resources"
 
 
+def mtime(path):
+    return path.stat().st_mtime
+
+
 def test_filestore():
     empty = Filestore('/test', RESOURCES)
+
+
+def test_filestore_base_path_as_string():
+    store = Filestore.from_discovery('/test', str(RESOURCES))
+    assert store.base_path == RESOURCES
+    assert PurePosixPath('/test/sample.json') in store.store
+
+
+def test_filestore_relative_base_path(monkeypatch):
+    monkeypatch.chdir(HERE)
+    with pytest.raises(ValueError):
+        Filestore('/test', 'resources')
+
+
+def test_filestore_unknown_content_type(tmp_path):
+    (tmp_path / 'data.unknown-type').write_bytes(b'data')
+    info = Filestore('/test', tmp_path).add('data.unknown-type')
+    assert info.content_type == 'application/octet-stream'
 
 
 def test_filestore_add_not_in_tree():
@@ -31,7 +53,7 @@ def test_filestore_add():
     assert info == FileInfo(
         content_type='application/json',
         filepath=RESOURCES / 'sample.json',
-        last_modified=1779299331.926828,
+        last_modified=mtime(RESOURCES / 'sample.json'),
         size=434
     )
     assert PurePosixPath('/test/sample.json') in store.store
@@ -43,31 +65,31 @@ def test_filestore_discovery():
         PurePosixPath('/test/img/border.jpg'): FileInfo(
             content_type='image/jpeg',
             filepath=OTHER_RESOURCES / 'img' / 'border.jpg',
-            last_modified=1779298176.7173798,
+            last_modified=mtime(OTHER_RESOURCES / 'img' / 'border.jpg'),
             size=364563,
         ),
         PurePosixPath('/test/resources/example.css'): FileInfo(
             content_type='text/css',
             filepath=OTHER_RESOURCES / 'resources' / 'example.css',
-            last_modified=1779298099.4646437,
+            last_modified=mtime(OTHER_RESOURCES / 'resources' / 'example.css'),
             size=38,
         ),
         PurePosixPath('/test/resources/hello.js'): FileInfo(
             content_type='text/javascript',
             filepath=OTHER_RESOURCES / 'resources' / 'hello.js',
-            last_modified=1779297986.238115,
+            last_modified=mtime(OTHER_RESOURCES / 'resources' / 'hello.js'),
             size=55,
         ),
         PurePosixPath('/test/docs/user.json'): FileInfo(
             content_type='application/json',
             filepath=OTHER_RESOURCES / 'docs' / 'user.json',
-            last_modified=1779298750.9644542,
+            last_modified=mtime(OTHER_RESOURCES / 'docs' / 'user.json'),
             size=92,
         ),
         PurePosixPath('/test/docs/french.txt'): FileInfo(
             content_type='text/plain',
             filepath=OTHER_RESOURCES / 'docs' / 'french.txt',
-            last_modified=1779298712.8505802,
+            last_modified=mtime(OTHER_RESOURCES / 'docs' / 'french.txt'),
             size=39,
         ),
     }
@@ -79,7 +101,7 @@ def test_filestore_discovery_restrict():
         PurePosixPath('/test/resources/hello.js'): FileInfo(
             content_type='text/javascript',
             filepath=OTHER_RESOURCES / 'resources' / 'hello.js',
-            last_modified=1779297986.238115,
+            last_modified=mtime(OTHER_RESOURCES / 'resources' / 'hello.js'),
             size=55,
         )
     }
@@ -91,7 +113,7 @@ def test_filestore_package_directory():
         PurePosixPath('/test/whatever.txt'): FileInfo(
             content_type='text/plain',
             filepath=THERE / 'whatever.txt',
-            last_modified=1779307220.7250397,
+            last_modified=mtime(THERE / 'whatever.txt'),
             size=29,
         )
     }
@@ -137,7 +159,7 @@ def test_repository_add_with_prefix_root():
         PurePosixPath('/some_prefix/sample.json'): FileInfo(
             content_type='application/json',
             filepath=RESOURCES / 'sample.json',
-            last_modified=1779299331.926828,
+            last_modified=mtime(RESOURCES / 'sample.json'),
             size=434
         )
     }

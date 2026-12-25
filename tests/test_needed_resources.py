@@ -62,3 +62,57 @@ def test_needed_with_dependency():
         js_resource,
         css_resource,
     )
+
+
+def test_expand_yields_each_resource_once():
+    jquery = JSResource("jquery.js")
+    plugin = JSResource("plugin.js", dependencies=(jquery,))
+    page = JSResource("page.js", dependencies=(plugin,))
+
+    assert tuple(expand_resources([jquery, plugin, page])) == (
+        jquery, plugin, page)
+    assert tuple(expand_resources([page, plugin, jquery])) == (
+        jquery, plugin, page)
+
+
+def test_expand_moves_dependencies_to_the_head():
+    base = JSResource("base.js", bottom=True)
+    lib = JSResource("lib.js", bottom=True, dependencies=(base,))
+    page = JSResource("page.js", dependencies=(lib,))
+    expected = [("base.js", False), ("lib.js", False), ("page.js", False)]
+
+    # Whether or not they are also needed for themselves, in any order.
+    for resources in ([page], [lib, page], [page, lib, base]):
+        expanded = tuple(expand_resources(resources))
+        assert [(r.path, r.bottom) for r in expanded] == expected
+        assert all(isinstance(r, JSResource) for r in expanded)
+
+    # The resources themselves are left as they were declared.
+    assert lib.bottom and base.bottom
+
+
+def test_expand_head_dependency_of_a_bottom_resource():
+    base = JSResource("base.js", bottom=True)
+    lib = JSResource("lib.js", dependencies=(base,))
+    page = JSResource("page.js", bottom=True, dependencies=(lib,))
+
+    expanded = expand_resources([page])
+    assert [(r.path, r.bottom) for r in expanded] == [
+        ("base.js", False), ("lib.js", False), ("page.js", True)]
+
+
+def test_expand_keeps_the_bottom():
+    lib = JSResource("lib.js", bottom=True)
+    page = JSResource("page.js", bottom=True, dependencies=(lib,))
+    assert tuple(expand_resources([page])) == (lib, page)
+
+
+def test_expand_is_independent_from_previous_expansions():
+    # Tuples: a script and a style are equal if they have the same fields.
+    script = JSResource("widget", root="https://cdn")
+    style = CSSResource("widget", root="https://cdn")
+
+    for resource in (script, style):
+        page = JSResource("page.js", dependencies=(resource,))
+        expanded = tuple(expand_resources([page]))
+        assert type(expanded[0]) is type(resource)

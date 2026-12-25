@@ -3,7 +3,16 @@ from pathlib import PurePosixPath
 
 
 def multi_urljoin(*parts):
-    return "/".join(str(part).strip("/") for part in parts if part)
+    url = None
+    for part in parts:
+        if part:
+            part = str(part)
+            if url is None:
+                # Its leading slash makes the URL absolute: it is kept.
+                url = part.rstrip("/")
+            else:
+                url = f"{url}/{part.strip('/')}"
+    return url or ""
 
 
 class Resource(NamedTuple):

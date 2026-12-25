@@ -1,31 +1,46 @@
-from functools import lru_cache
 from collections.abc import Hashable, MutableSet, Iterable
 from orderedsets import OrderedSet
 from .resources import Resource, JSResource, CSSResource
 
 
-def lineage(resource: Resource):
+def collect(resource: Resource, collected: dict[Resource, None]):
+    """Add the resource to the collected ones, after its dependencies.
+    """
     if resource.dependencies:
+        if resource in collected:
+            return
         for dependency in resource.dependencies:
-            yield from lineage(dependency)
-            yield dependency
+            collect(dependency, collected)
+    collected[resource] = None
 
 
-@lru_cache(maxsize=100)
-def expand_resource(resource: Resource):
-    return tuple(lineage(resource))
+def expand_resources(resources: Iterable[Resource]) -> tuple[Resource, ...]:
+    """Return each resource once, after its dependencies.
 
-
-def expand_resources(resources: Iterable[Resource]):
-    seen = set()
+    A dependency of a resource of the head is needed there as well: it is
+    moved to the head, even if it was meant for the bottom of the page.
+    """
+    collected: dict[Resource, None] = {}
     for resource in resources:
-        for parent in expand_resource(resource):
-            if parent not in seen:
-                seen.add(parent)
-                yield parent
-        if resource not in seen:
-            yield resource
-    del seen
+        collect(resource, collected)
+
+    # Backwards, a resource always comes before its dependencies: when we
+    # reach it, we already know if it has to move.
+    moved = set()
+    for resource in reversed(collected):
+        if resource.dependencies and (
+                not resource.bottom or resource in moved):
+            for dependency in resource.dependencies:
+                if dependency.bottom:
+                    moved.add(dependency)
+
+    if not moved:
+        return tuple(collected)
+
+    return tuple(dict.fromkeys(
+        resource._replace(bottom=False) if resource in moved else resource
+        for resource in collected
+    ))
 
 
 class NeededResources(Hashable, MutableSet[Resource]):
@@ -73,7 +88,7 @@ class NeededResources(Hashable, MutableSet[Resource]):
         return self
 
     def unfold(self) -> tuple[Resource, ...]:
-        return tuple(expand_resources(self.data))
+        return expand_resources(self.data)
 
     def add_resource(
         self,

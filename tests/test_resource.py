@@ -1,3 +1,4 @@
+import pytest
 from html_resources.resources import Resource, CSSResource, JSResource
 
 
@@ -23,3 +24,21 @@ def test_css_resource_rendering():
 def test_js_resource_rendering():
     js = JSResource("some_path")
     assert js.render() == b'<script src="some_path"></script>\n'
+
+
+@pytest.mark.parametrize("path, root, application_uri, expected", (
+    ("/static/x.js", None, "", "/static/x.js"),
+    ("x.js", "/static/", "", "/static/x.js"),
+    ("x.js", None, "/static", "/static/x.js"),
+    ("/x.js", None, "/", "/x.js"),
+    ("/x.js", "https://cdn/lib/", "/static", "https://cdn/lib/x.js"),
+    ("/x.js", None, "http://localhost/static", "http://localhost/static/x.js"),
+    ("lib/x.js", None, "", "lib/x.js"),
+))
+def test_resource_url(path, root, application_uri, expected):
+    js = JSResource(path, root=root)
+    assert js.render(application_uri) == (
+        f'<script src="{expected}"></script>\n'.encode())
+    css = CSSResource(path, root=root)
+    assert css.render(application_uri) == (
+        f'<link rel="stylesheet" href="{expected}" />\n'.encode())
