@@ -2,7 +2,6 @@ import pytest
 from html_resources.resources import Resource, CSSResource, JSResource
 
 
-
 def test_resource():
 
     resource = Resource(
@@ -14,6 +13,11 @@ def test_resource():
     assert resource.integrity is None
     assert resource.crossorigin is None
     assert resource.dependencies is None
+
+
+def test_resource_rendering():
+    with pytest.raises(NotImplementedError):
+        Resource("some_path").render()
 
 
 def test_css_resource_rendering():

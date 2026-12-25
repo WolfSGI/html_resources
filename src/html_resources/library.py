@@ -1,9 +1,9 @@
 import base64
-import hashlib
 import enum
-from typing import Sequence
-from pathlib import PurePosixPath, Path
-from .resources import Resource, JSResource, CSSResource
+import hashlib
+from collections.abc import Iterable
+from pathlib import Path, PurePosixPath
+from .resources import CSSResource, JSResource, Resource
 from .store import Filestore
 
 
@@ -13,15 +13,9 @@ class HashAlgorithm(enum.Enum):
     sha512 = hashlib.sha512
 
 
-def generate_hash(filepath: Path, algorithm: HashAlgorithm) -> str:
-    hashed = algorithm.value()
+def generate_hash(filepath: Path, algorithm: HashAlgorithm) -> bytes:
     with filepath.open("rb") as f:
-        while True:
-            data = f.read(1024 * 32)
-            if not data:
-                break
-            hashed.update(data)
-    return hashed.digest()
+        return hashlib.file_digest(f, algorithm.value).digest()
 
 
 class Library(Filestore):
@@ -35,17 +29,20 @@ class Library(Filestore):
         self,
         path: str | PurePosixPath,
         *,
-        name: str | None = None,
         bottom: bool = False,
-        dependencies: Sequence[Resource] | None = None,
+        dependencies: Iterable[Resource] | None = None,
     ) -> Resource:
+        """Create the resource of a file of this library, with its integrity.
+
+        The file is read at the first call only, to compute its hash.
+        """
         path = PurePosixPath(path)
         if path.is_absolute():
             uri = self.name / path.relative_to(self.base_path)
         else:
             uri = self.name / path
 
-        if not uri in self._store:
+        if uri not in self._store:
             raise KeyError(f"{uri} does not belong to this library.")
 
         if not uri.suffix:
@@ -58,18 +55,15 @@ class Library(Filestore):
 
         info = self._store[uri]
         if not info.digest:
-            hash_base64 = base64.b64encode(
-                generate_hash(info.filepath, HashAlgorithm.sha256),
-            ).decode("utf-8")
-            integrity = f"sha256-{hash_base64}"
+            digest = generate_hash(info.filepath, HashAlgorithm.sha256)
+            integrity = f"sha256-{base64.b64encode(digest).decode()}"
             info = self._store[uri] = info._replace(digest=integrity)
 
         if dependencies is not None:
             dependencies = tuple(dependencies)
-        resource = cls(
+        return cls(
             uri,
             bottom=bottom,
             integrity=info.digest,
             dependencies=dependencies,
         )
-        return resource

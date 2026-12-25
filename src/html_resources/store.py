@@ -1,9 +1,9 @@
-import os
 import importlib.resources
-from typing import Mapping, NamedTuple
-from pathlib import PurePosixPath, Path
+from collections.abc import Iterable, Iterator, Mapping
 from mimetypes import guess_type
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
+from typing import NamedTuple, Self
 
 
 class FileInfo(NamedTuple):
@@ -14,7 +14,7 @@ class FileInfo(NamedTuple):
     digest: str | None = None
 
 
-class Filestore:
+class Filestore(Mapping[PurePosixPath, FileInfo]):
     name: PurePosixPath
     base_path: Path
     _store: dict[PurePosixPath, FileInfo]
@@ -29,23 +29,22 @@ class Filestore:
             raise ValueError("Base path needs to be absolute.")
         self.name = PurePosixPath(name)
         self.base_path = directory
-        self._store = dict()
+        self._store = {}
 
     @property
-    def store(self) -> Mapping[PurePosixPath, Path]:
+    def store(self) -> Mapping[PurePosixPath, FileInfo]:
         return MappingProxyType(self._store)
 
-    def __getitem__(self, path: str | Path):
-        path = Path(path)
-        return self._store.get(path)
+    def __getitem__(self, path: str | PurePosixPath) -> FileInfo:
+        return self._store[PurePosixPath(path)]
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self._store)
 
-    def __iter__(self):
-        yield from self._store.items()
+    def __iter__(self) -> Iterator[PurePosixPath]:
+        return iter(self._store)
 
-    def add(self, path: Path | str):
+    def add(self, path: str | Path) -> FileInfo:
         path = Path(path)
         if path.is_absolute():
             full_path = path
@@ -58,8 +57,8 @@ class Filestore:
             raise OSError(f"{full_path} does not exist.")
         if full_path.is_dir():
             raise TypeError("Filestore can only contain files.")
-        stats = os.stat(full_path)
-        content_type, encoding = guess_type(full_path)
+        stats = full_path.stat()
+        content_type, _ = guess_type(full_path)
         if not content_type:
             content_type = "application/octet-stream"
         info = FileInfo(
@@ -76,8 +75,12 @@ class Filestore:
             cls,
             name: str | PurePosixPath,
             base_path: str | Path,
-            restrict=("*",)
-    ):
+            restrict: Iterable[str] = ("*",)
+    ) -> Self:
+        """Create a store with the files of a directory, at any depth.
+
+        Only the files matching one of the `restrict` patterns are added.
+        """
         store = cls(name, base_path)
         for matcher in restrict:
             for path in store.base_path.rglob(matcher):
@@ -90,9 +93,12 @@ class Filestore:
             cls,
             name: str | PurePosixPath,
             package_dir: str,
-            restrict=("*",)
-    ):
-        # package_dir of form:  package_name:path
+            restrict: Iterable[str] = ("*",)
+    ) -> Self:
+        """Same as `from_discovery`, with a directory of a Python package.
+
+        The directory is given as `package_name:path`.
+        """
         pkg, resource_name = package_dir.split(":")
         resource = Path(
             importlib.resources.files(pkg) / resource_name
@@ -102,11 +108,11 @@ class Filestore:
 
 class Repository(dict[PurePosixPath, FileInfo]):
 
-    def add(self, filestore: Filestore):
+    def add(self, filestore: Filestore) -> None:
         self |= filestore
 
     def match(self, path: str | PurePosixPath) -> FileInfo:
         path = PurePosixPath(path)
-        if (info := self.get(path, None)) is not None:
+        if (info := self.get(path)) is not None:
             return info
         raise KeyError(path)

@@ -17,6 +17,8 @@ def mtime(path):
 
 def test_filestore():
     empty = Filestore('/test', RESOURCES)
+    assert len(empty) == 0
+    assert empty.base_path == RESOURCES
 
 
 def test_filestore_base_path_as_string():
@@ -57,6 +59,23 @@ def test_filestore_add():
         size=434
     )
     assert PurePosixPath('/test/sample.json') in store.store
+
+
+def test_filestore_mapping():
+    store = Filestore('/test', RESOURCES)
+    info = store.add('sample.json')
+    path = PurePosixPath('/test/sample.json')
+
+    assert path in store
+    assert '/test/sample.json' in store
+    assert store[path] == store['/test/sample.json'] == info
+    assert list(store) == [path]
+    assert list(store.items()) == [(path, info)]
+
+    assert '/test/unknown.json' not in store
+    assert store.get('/test/unknown.json') is None
+    with pytest.raises(KeyError):
+        store['/test/unknown.json']
 
 
 def test_filestore_discovery():

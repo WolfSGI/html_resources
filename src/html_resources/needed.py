@@ -1,9 +1,11 @@
-from collections.abc import Hashable, MutableSet, Iterable
+from collections.abc import Hashable, Iterable, Iterator, MutableSet
+from pathlib import PurePosixPath
+from typing import Self
 from orderedsets import OrderedSet
-from .resources import Resource, JSResource, CSSResource
+from .resources import CSSResource, JSResource, Resource
 
 
-def collect(resource: Resource, collected: dict[Resource, None]):
+def collect(resource: Resource, collected: dict[Resource, None]) -> None:
     """Add the resource to the collected ones, after its dependencies.
     """
     if resource.dependencies:
@@ -55,59 +57,70 @@ class NeededResources(Hashable, MutableSet[Resource]):
     def __init__(self, *args, **kwargs):
         self.data = OrderedSet(*args, **kwargs)
 
-    def __contains__(self, value):
+    @classmethod
+    def _from_iterable(cls, resources: Iterable[Resource]) -> "NeededResources":
+        # Used by the set operators: a subclass can have another signature.
+        return NeededResources(resources)
+
+    def __contains__(self, value: object) -> bool:
         return value in self.data
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Resource]:
         return iter(self.data)
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.data)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return repr(self.data)
 
-    def __or__(self, other: set):
+    def __and__(self, other: Iterable[Resource]) -> "NeededResources":
+        # The inherited one follows the order of the other set.
+        return NeededResources(self.data & other)
+
+    def __or__(self, other: Iterable[Resource]) -> "NeededResources":
         return NeededResources(self.data | other)
 
-    def __ior__(self, other: set):
+    def __ior__(self, other: Iterable[Resource]) -> Self:
         self.data |= other
         return self
 
-    def add(self, value):
+    def add(self, value: Resource) -> None:
         self.data.add(value)
 
-    def discard(self, value):
+    def discard(self, value: Resource) -> None:
         self.data.discard(value)
 
-    def update(self, other: set):
+    def update(self, other: Iterable[Resource]) -> None:
         self.data.update(other)
 
-    def precede(self, other: set):
+    def precede(self, other: Iterable[Resource]) -> Self:
+        """Put the other resources before the current ones."""
         self.data = OrderedSet((*other, *self.data))
         return self
 
     def unfold(self) -> tuple[Resource, ...]:
+        """Return the resources to render, with their dependencies."""
         return expand_resources(self.data)
 
     def add_resource(
         self,
-        path: str,
+        path: str | PurePosixPath,
         rtype: str,
         *,
         root: str | None = None,
         bottom: bool = False,
         integrity: str | None = None,
         crossorigin: str | None = None,
-    ):
-        if factory := self.known_extensions.get(rtype):
-            resource = factory(
-                path,
-                root=root,
-                bottom=bottom,
-                integrity=integrity,
-                crossorigin=crossorigin,
-            )
-            self.add(resource)
-        else:
+    ) -> None:
+        factory = self.known_extensions.get(rtype)
+        if factory is None:
             raise KeyError(f"Unknown resource type: {rtype}.")
+
+        self.add(factory(
+            path,
+            root=root,
+            bottom=bottom,
+            integrity=integrity,
+            crossorigin=crossorigin,
+        ))

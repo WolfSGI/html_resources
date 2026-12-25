@@ -1,8 +1,10 @@
-from typing import NamedTuple
 from pathlib import PurePosixPath
+from typing import NamedTuple
 
 
-def multi_urljoin(*parts):
+def multi_urljoin(*parts: str | PurePosixPath | None) -> str:
+    """Join the parts that are not empty with a single slash.
+    """
     url = None
     for part in parts:
         if part:
@@ -21,31 +23,31 @@ class Resource(NamedTuple):
     bottom: bool = False
     integrity: str | None = None
     crossorigin: str | None = None
-    dependencies: tuple["Resource"] | None = None
+    dependencies: tuple["Resource", ...] | None = None
 
-    def render(self, application_uri) -> bytes:
-        pass
+    def render(self, application_uri: str = "") -> bytes:
+        raise NotImplementedError(
+            f"{type(self).__name__} does not define how to render itself.")
+
+    def _attributes(self, url_attribute: str, application_uri: str) -> str:
+        url = multi_urljoin(self.root or application_uri, self.path)
+        attributes = f'{url_attribute}="{url}"'
+        if self.crossorigin:
+            attributes += f' crossorigin="{self.crossorigin}"'
+        if self.integrity:
+            attributes += f' integrity="{self.integrity}"'
+        return attributes
 
 
 class JSResource(Resource):
 
     def render(self, application_uri: str = "") -> bytes:
-        url = multi_urljoin(self.root or application_uri, self.path)
-        value = f'src="{url}"'
-        if self.crossorigin:
-            value += f' crossorigin="{self.crossorigin}"'
-        if self.integrity:
-            value += f' integrity="{self.integrity}"'
-        return f"""<script {value}></script>\n""".encode()
+        attributes = self._attributes("src", application_uri)
+        return f"<script {attributes}></script>\n".encode()
 
 
 class CSSResource(Resource):
 
     def render(self, application_uri: str = "") -> bytes:
-        url = multi_urljoin(self.root or application_uri, self.path)
-        value = f'href="{url}"'
-        if self.crossorigin:
-            value += f' crossorigin="{self.crossorigin}"'
-        if self.integrity:
-            value += f' integrity="{self.integrity}"'
-        return f"""<link rel="stylesheet" {value} />\n""".encode()
+        attributes = self._attributes("href", application_uri)
+        return f'<link rel="stylesheet" {attributes} />\n'.encode()
