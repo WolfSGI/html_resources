@@ -4,7 +4,7 @@ Declare the scripts and the styles of HTML pages with their dependencies, and
 render the tags in the right order.
 
 ```
-pip install "html_resources @ git+https://github.com/WolfSGI/html_resources.git"
+pip install html_resources
 ```
 
 ## Declaring resources
