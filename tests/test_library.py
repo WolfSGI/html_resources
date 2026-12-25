@@ -34,5 +34,39 @@ def test_library_bind():
 
 def test_library_unknown_suffix():
     store = Library.from_discovery("my_lib", OTHER_RESOURCES)
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match='Unknown extension'):
         store.bind('docs/user.json')
+
+
+def test_library_bind_errors(tmp_path):
+    (tmp_path / 'LICENSE').write_text('MIT')
+    store = Library.from_discovery("my_lib", tmp_path)
+
+    with pytest.raises(KeyError, match='does not belong'):
+        store.bind('unknown.js')
+    with pytest.raises(NameError):
+        store.bind('LICENSE')
+
+
+def test_library_bind_absolute_path():
+    store = Library.from_discovery("my_lib", OTHER_RESOURCES)
+    resource = store.bind(OTHER_RESOURCES / 'resources' / 'hello.js')
+    assert resource == store.bind('resources/hello.js')
+
+    with pytest.raises(ValueError):
+        store.bind('/somewhere/else.js')
+
+
+def test_library_bind_bottom():
+    store = Library.from_discovery("my_lib", OTHER_RESOURCES)
+    assert store.bind('resources/hello.js', bottom=True).bottom is True
+
+
+def test_library_bind_reads_the_file_once(tmp_path):
+    script = tmp_path / 'app.js'
+    script.write_text('before')
+    store = Library.from_discovery("my_lib", tmp_path)
+    resource = store.bind('app.js')
+
+    script.write_text('after')
+    assert store.bind('app.js') == resource

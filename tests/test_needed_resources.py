@@ -141,3 +141,65 @@ def test_needed_operators(needed):
 
     # The operands are left as they were.
     assert list(needed) == [a, b, c]
+
+
+def test_needed_in_place():
+    a, b, c = (Resource(path) for path in "abc")
+    needed = NeededResources([a])
+
+    needed.update([c, a])
+    assert list(needed) == [a, c]
+
+    same = needed
+    same |= NeededResources([b])
+    assert same is needed
+    assert list(needed) == [a, c, b]
+
+    needed.discard(c)
+    needed.discard(c)
+    assert list(needed) == [a, b]
+    assert len(needed) == 2
+
+
+def test_needed_precede():
+    a, b, c = (Resource(path) for path in "abc")
+    needed = NeededResources([a, b])
+
+    # What was already there moves to the front as well.
+    assert needed.precede([c, b]) is needed
+    assert list(needed) == [c, b, a]
+
+
+@pytest.mark.parametrize("rtype, factory", (
+    ("js", JSResource),
+    ("css", CSSResource),
+))
+def test_needed_add_resource(rtype, factory):
+    needed = NeededResources()
+    needed.add_resource("some/path", rtype)
+    needed.add_resource(
+        "other/path",
+        rtype,
+        root="https://cdn",
+        bottom=True,
+        integrity="sha256-abc",
+        crossorigin="anonymous",
+    )
+    first, second = needed
+
+    assert type(first) is type(second) is factory
+    assert first == factory("some/path")
+    assert second == factory(
+        "other/path",
+        root="https://cdn",
+        bottom=True,
+        integrity="sha256-abc",
+        crossorigin="anonymous",
+    )
+
+
+def test_needed_add_resource_unknown_type():
+    needed = NeededResources()
+    with pytest.raises(KeyError):
+        needed.add_resource("logo.png", "png")
+    assert len(needed) == 0

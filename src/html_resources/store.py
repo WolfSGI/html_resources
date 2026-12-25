@@ -53,6 +53,8 @@ class Filestore(Mapping[PurePosixPath, FileInfo]):
             full_path = self.base_path / path
             uri = path
 
+        if ".." in uri.parts:
+            raise ValueError(f"{path} must not contain '..'.")
         if not full_path.exists():
             raise OSError(f"{full_path} does not exist.")
         if full_path.is_dir():
@@ -79,11 +81,15 @@ class Filestore(Mapping[PurePosixPath, FileInfo]):
     ) -> Self:
         """Create a store with the files of a directory, at any depth.
 
-        Only the files matching one of the `restrict` patterns are added.
+        Only the files matching one of the `restrict` patterns are added. The
+        hidden ones, or in a hidden directory, are left out: use `add`.
         """
         store = cls(name, base_path)
         for matcher in restrict:
             for path in store.base_path.rglob(matcher):
+                parts = path.relative_to(store.base_path).parts
+                if any(part.startswith(".") for part in parts):
+                    continue
                 if not path.is_dir():
                     store.add(path)
         return store

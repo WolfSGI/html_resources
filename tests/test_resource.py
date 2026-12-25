@@ -46,3 +46,13 @@ def test_resource_url(path, root, application_uri, expected):
     css = CSSResource(path, root=root)
     assert css.render(application_uri) == (
         f'<link rel="stylesheet" href="{expected}" />\n'.encode())
+
+
+def test_resource_attributes():
+    values = {"integrity": "sha256-abc", "crossorigin": "anonymous"}
+    assert JSResource("x.js", **values).render() == (
+        b'<script src="x.js" crossorigin="anonymous" '
+        b'integrity="sha256-abc"></script>\n')
+    assert CSSResource("x.css", **values).render() == (
+        b'<link rel="stylesheet" href="x.css" crossorigin="anonymous" '
+        b'integrity="sha256-abc" />\n')

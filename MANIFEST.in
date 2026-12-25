@@ -1,8 +1,8 @@
-recursive-include src *.py *.txt
+graft src
 graft tests
 
-include *.rst
-include *.txt
+include *.md
+include LICENSE
 include pyproject.toml
 
 global-exclude __pycache__ *.py[cod] *~

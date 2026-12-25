@@ -1,3 +1,4 @@
+from mimetypes import guess_type
 from pathlib import Path, PurePosixPath
 import importlib.resources
 
@@ -9,6 +10,9 @@ HERE = Path(__file__).parent.resolve()
 THERE = Path(importlib.resources.files("html_resources") / "testing")
 RESOURCES = HERE / "resources"
 OTHER_RESOURCES = HERE / "other_resources"
+
+# With Python 3.11, it depends on the files of the system.
+JAVASCRIPT = guess_type("hello.js")[0]
 
 
 def mtime(path):
@@ -45,7 +49,7 @@ def test_filestore_add_not_in_tree():
     with pytest.raises(ValueError):
         empty.add('/something')
 
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match='does not exist'):
         empty.add('something')
 
 
@@ -94,7 +98,7 @@ def test_filestore_discovery():
             size=38,
         ),
         PurePosixPath('/test/resources/hello.js'): FileInfo(
-            content_type='text/javascript',
+            content_type=JAVASCRIPT,
             filepath=OTHER_RESOURCES / 'resources' / 'hello.js',
             last_modified=mtime(OTHER_RESOURCES / 'resources' / 'hello.js'),
             size=55,
@@ -118,12 +122,26 @@ def test_filestore_discovery_restrict():
     store = Filestore.from_discovery('/test', OTHER_RESOURCES, restrict=("*.js",))
     assert dict(store) == {
         PurePosixPath('/test/resources/hello.js'): FileInfo(
-            content_type='text/javascript',
+            content_type=JAVASCRIPT,
             filepath=OTHER_RESOURCES / 'resources' / 'hello.js',
             last_modified=mtime(OTHER_RESOURCES / 'resources' / 'hello.js'),
             size=55,
         )
     }
+
+
+def test_filestore_discovery_hidden_files(tmp_path):
+    # The directory itself can be in a hidden one, like a virtualenv.
+    root = tmp_path / '.venv' / 'static'
+    for name in ('app.js', '.env', '.git/config', 'js/.cache/old.js'):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text('content')
+
+    store = Filestore.from_discovery('/test', root, restrict=('*', '.*'))
+    assert list(store) == [PurePosixPath('/test/app.js')]
+
+    store.add('.env')
+    assert '/test/.env' in store
 
 
 def test_filestore_package_directory():
@@ -182,3 +200,47 @@ def test_repository_add_with_prefix_root():
             size=434
         )
     }
+
+
+def test_filestore_invalid_base_path(tmp_path):
+    with pytest.raises(OSError, match='does not exist'):
+        Filestore('/test', tmp_path / 'unknown')
+    with pytest.raises(TypeError):
+        Filestore('/test', RESOURCES / 'sample.json')
+
+
+@pytest.mark.parametrize("path", (
+    '../resources/sample.json',
+    'docs/../../resources/sample.json',
+    OTHER_RESOURCES / '../resources/sample.json',
+))
+def test_filestore_add_parent_directory(path):
+    store = Filestore('/test', OTHER_RESOURCES)
+    with pytest.raises(ValueError):
+        store.add(path)
+    assert len(store) == 0
+
+
+def test_filestore_add_directory():
+    store = Filestore('/test', OTHER_RESOURCES)
+    with pytest.raises(TypeError):
+        store.add('docs')
+    assert len(store) == 0
+
+
+def test_filestore_package_directory_restrict():
+    store = Filestore.from_package_directory(
+        '/test', "html_resources:testing", restrict=("*.js",))
+    assert len(store) == 0
+
+
+def test_repository_match():
+    repository = Repository()
+    store = Filestore.from_discovery("my_lib", RESOURCES)
+    repository.add(store)
+
+    info = store["my_lib/sample.json"]
+    assert repository.match("my_lib/sample.json") is info
+    assert repository.match(PurePosixPath("my_lib/sample.json")) is info
+    with pytest.raises(KeyError):
+        repository.match("my_lib/unknown.json")
