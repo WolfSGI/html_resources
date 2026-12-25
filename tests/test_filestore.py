@@ -1,5 +1,4 @@
 import gc
-import importlib.resources
 import operator
 import tracemalloc
 from mimetypes import guess_type
@@ -10,9 +9,9 @@ from html_resources.store import Filestore, FileInfo, Repository, normalize
 
 
 HERE = Path(__file__).parent.resolve()
-THERE = Path(importlib.resources.files("html_resources") / "testing")
 RESOURCES = HERE / "resources"
 OTHER_RESOURCES = HERE / "other_resources"
+PACKAGE_RESOURCES = HERE / "sample_package" / "static"
 
 # With Python 3.11, it depends on the files of the system.
 JAVASCRIPT = guess_type("hello.js")[0]
@@ -148,12 +147,12 @@ def test_filestore_discovery_hidden_files(tmp_path):
 
 
 def test_filestore_package_directory():
-    store = Filestore.from_package_directory('/test', "html_resources:testing")
+    store = Filestore.from_package_directory('/test', "sample_package:static")
     assert dict(store) == {
         PurePosixPath('/test/whatever.txt'): FileInfo(
             content_type='text/plain',
-            filepath=THERE / 'whatever.txt',
-            last_modified=mtime(THERE / 'whatever.txt'),
+            filepath=PACKAGE_RESOURCES / 'whatever.txt',
+            last_modified=mtime(PACKAGE_RESOURCES / 'whatever.txt'),
             size=29,
         )
     }
@@ -233,7 +232,7 @@ def test_filestore_add_directory():
 
 def test_filestore_package_directory_restrict():
     store = Filestore.from_package_directory(
-        '/test', "html_resources:testing", restrict=("*.js",))
+        '/test', "sample_package:static", restrict=("*.js",))
     assert len(store) == 0
 
 
