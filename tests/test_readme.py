@@ -7,6 +7,7 @@ def test_readme(tmp_path):
     static.mkdir()
     (static / "style.css").write_text("body {}")
     (static / "menu.js").write_text("menu();")
+    (static / "theme.js").write_text("setTheme();")
 
     readme = Path(__file__).parent.parent / "README.md"
     blocks = re.findall(r"```python\n(.*?)```", readme.read_text(), re.S)

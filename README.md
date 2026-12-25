@@ -81,6 +81,43 @@ needed.add(JSResource("/stats.js", dependencies=(tracking,)))
 assert not any(r.bottom for r in needed.unfold())
 ```
 
+## Inline resources
+
+With `inline=True`, the code of a file is written in the page, instead of its
+URL. The code can also be given directly:
+
+```python
+from html_resources.resources import InlineJSResource
+
+
+theme = library.bind("theme.js", inline=True)
+assert theme.render() == b"<script>setTheme();</script>\n"
+
+config = InlineJSResource("window.config = {debug: false};")
+page = NeededResources([JSResource("/app.js", dependencies=(config,))])
+assert page.unfold()[0] is config
+```
+
+They have dependencies and go to the head or the bottom, like the others.
+
+**Prefer a file in most cases**: the browser keeps it, while the inline code is
+sent again with each page. Inline is useful for:
+
+- a small script that must run before the page is displayed, like the choice
+  of a theme,
+- the few styles needed by the top of the page,
+- a page that must work alone, like an error page.
+
+Some precautions:
+
+- A code with `</script>` raises a `ValueError`, as it would close the tag.
+  Write `<\/script>` in the strings.
+- The code is not escaped: don't put in it what a user sent.
+- In a style, the relative `url(...)` start from the page, not from the file.
+- A `Content-Security-Policy` can refuse the inline code. The tags have no
+  `nonce`.
+- Don't bind the same file both ways: it would be loaded twice.
+
 ## Serving the files
 
 A `Repository` gathers the files of several libraries, and finds them from the
@@ -106,10 +143,11 @@ For files that are served without being bound, a `Filestore` is enough.
 
 ## What it costs
 
-The disk is read when a library is created, and when a file is bound for the
-first time, to compute its hash. After that, **the sizes and the hashes don't
-change**: restart the application if you edit a file. Otherwise the browser
-will refuse it, as its hash is wrong.
+The disk is read when a library is created, and when a file is bound: for the
+first time, to compute its hash, or each time if it is inline. After that,
+**the sizes, the hashes and the inline code don't change**: restart the
+application if you edit a file. Otherwise the browser will refuse it, as its
+hash is wrong, or the page will have the former code.
 
 Nothing else is kept: `unfold` goes through the resources and their
 dependencies each time it is called, which is usually once for each page.
