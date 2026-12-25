@@ -34,7 +34,10 @@ def test_inline_rendering():
     (InlineJSResource, "var a = '</script>';"),
     (InlineJSResource, "var a = '</SCRIPT >';"),
     (InlineJSResource, "var a = '<!--';\nvar b = '<script>';"),
+    (InlineJSResource, "// </script\n>"),
+    (InlineJSResource, "/* <!-- <Script> */"),
     (InlineCSSResource, "a { content: '</style>' }"),
+    (InlineCSSResource, "/* </sTyLe/ */"),
 ))
 def test_inline_closing_tag(factory, code):
     with pytest.raises(ValueError, match="can't be inline"):
@@ -99,3 +102,33 @@ def test_inline_dependencies_move_to_the_head():
     assert type(first) is InlineJSResource
     assert (second.path, second.bottom) == ("lib.js", False)
     assert third == start
+
+
+def test_inline_mixed_chain_moves_to_the_head():
+    # Linked and inline in turn, all meant for the bottom but the last one.
+    resource = InlineJSResource("0", bottom=True)
+    for i in range(1, 5):
+        factory = JSResource if i % 2 else InlineJSResource
+        resource = factory(str(i), bottom=i < 4, dependencies=(resource,))
+    end = InlineJSResource("end", bottom=True, dependencies=(resource,))
+
+    unfolded = NeededResources([end]).unfold()
+    assert [(type(r), r[0], r.bottom) for r in unfolded] == [
+        (InlineJSResource, "0", False),
+        (JSResource, "1", False),
+        (InlineJSResource, "2", False),
+        (JSResource, "3", False),
+        (InlineJSResource, "4", False),
+        (InlineJSResource, "end", True),
+    ]
+
+
+def test_inline_same_code_once(library):
+    # Bound twice, but this is the same code.
+    needed = NeededResources([
+        library.bind("critical.css", inline=True),
+        library.bind("critical.css", inline=True),
+        CSSResource("other.css", dependencies=(
+            InlineCSSResource("a > b {}"),)),
+    ])
+    assert [r[0] for r in needed.unfold()] == ["a > b {}", "other.css"]

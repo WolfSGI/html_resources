@@ -1,9 +1,12 @@
+import gc
+import importlib.resources
+import operator
+import tracemalloc
 from mimetypes import guess_type
 from pathlib import Path, PurePosixPath
-import importlib.resources
 
 import pytest
-from html_resources.store import Filestore, FileInfo, Repository
+from html_resources.store import Filestore, FileInfo, Repository, normalize
 
 
 HERE = Path(__file__).parent.resolve()
@@ -244,3 +247,140 @@ def test_repository_match():
     assert repository.match(PurePosixPath("my_lib/sample.json")) is info
     with pytest.raises(KeyError):
         repository.match("my_lib/unknown.json")
+
+
+@pytest.mark.parametrize("path", (
+    "a/b.js", "/a/b.js", "//a/b.js", "///a/b.js", "a//b.js", "./a/./b.js",
+    "a/b.js/", "a/../b.js", "../a", "a/.b", "a/b..js", "a\\b", " a/b", "a%2Fb",
+    "", ".", "/", "//", "///", "/.", "..",
+))
+def test_normalize(path):
+    assert normalize(path) == str(PurePosixPath(path))
+    assert normalize(PurePosixPath(path)) == str(PurePosixPath(path))
+
+
+def test_repository_match_other_forms():
+    repository = Repository()
+    repository.add(Filestore.from_discovery("my_lib", RESOURCES))
+
+    info = repository.match("my_lib/sample.json")
+    assert repository.match("./my_lib//sample.json") is info
+
+    for path in (
+        "/my_lib/sample.json",
+        "my_lib/../my_lib/sample.json",
+        "my_lib/../../sample.json",
+        "my_lib",
+        "",
+        str(RESOURCES / "sample.json"),
+    ):
+        with pytest.raises(KeyError):
+            repository.match(path)
+
+
+def test_repository_mapping():
+    path = PurePosixPath("my_lib/sample.json")
+    info = Filestore.from_discovery("my_lib", RESOURCES)[path]
+    repository = Repository({path: info})
+
+    assert repository == {path: info}
+    assert path in repository
+    assert "my_lib/sample.json" in repository
+    assert "my_lib/unknown.json" not in repository
+
+    del repository["my_lib/sample.json"]
+    assert len(repository) == 0
+    repository["my_lib/sample.json"] = info
+    assert list(repository) == [path]
+
+
+def create_repository(name, base_path):
+    repository = Repository()
+    repository.add(Filestore.from_discovery(name, base_path))
+    return repository
+
+
+@pytest.mark.parametrize("merge", (operator.or_, operator.ior))
+def test_repository_merging(merge):
+    left = create_repository("left", RESOURCES)
+    right = create_repository("right", OTHER_RESOURCES)
+    expected = {**left, **right}
+    before = dict(right)
+
+    merged = merge(left, right)
+    assert type(merged) is Repository
+    assert merged == expected
+    assert merged.match("left/sample.json").size == 434
+    assert merged.match("right/docs/user.json").size == 92
+    assert right == before
+
+
+def test_repository_merging_identity():
+    left = create_repository("left", RESOURCES)
+    right = create_repository("right", OTHER_RESOURCES)
+    before = dict(left)
+
+    merged = left | right
+    assert merged is not left
+    assert left == before
+    # The new one is independent.
+    del merged["left/sample.json"]
+    del merged["right/docs/user.json"]
+    assert "left/sample.json" in left
+    assert "right/docs/user.json" in right
+
+    same = left
+    left |= right
+    assert left is same
+
+    class Custom(Repository):
+        pass
+
+    assert type(Custom() | right) is Custom
+
+
+@pytest.mark.parametrize("merge", (operator.or_, operator.ior))
+def test_repository_merging_same_path(tmp_path, merge):
+    # Two libraries with the same name: the last one wins, file by file.
+    for name, files in (("a", ("app.js", "a.js")), ("b", ("app.js", "b.js"))):
+        (tmp_path / name).mkdir()
+        for file in files:
+            (tmp_path / name / file).write_text(name)
+
+    merged = merge(
+        create_repository("lib", tmp_path / "a"),
+        create_repository("lib", tmp_path / "b"))
+    assert len(merged) == 3
+    assert merged.match("lib/app.js").filepath == tmp_path / "b" / "app.js"
+    assert merged.match("lib/a.js").filepath == tmp_path / "a" / "a.js"
+    assert merged.match("lib/b.js").filepath == tmp_path / "b" / "b.js"
+
+
+@pytest.mark.parametrize("merge", (operator.or_, operator.ior))
+def test_repository_merging_another_type(merge):
+    store = Filestore.from_discovery("my_lib", RESOURCES)
+    for other in (store, dict(store), None):
+        repository = Repository()
+        with pytest.raises(TypeError):
+            merge(repository, other)
+        assert len(repository) == 0
+
+
+def test_repository_match_memory():
+    # The visitors choose the URLs: Python 3.12 keeps the parts of the paths.
+    repository = Repository()
+
+    def match(start, stop):
+        for i in range(start, stop):
+            with pytest.raises(KeyError):
+                repository.match(f"my_lib/{i}" + "x" * 2000)
+        gc.collect()
+        return tracemalloc.get_traced_memory()[0]
+
+    tracemalloc.start()
+    try:
+        before = match(0, 100)
+        after = match(100, 1100)
+    finally:
+        tracemalloc.stop()
+    assert after - before < 200_000

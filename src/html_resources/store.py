@@ -1,5 +1,5 @@
 import importlib.resources
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 from mimetypes import guess_type
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
@@ -112,13 +112,65 @@ class Filestore(Mapping[PurePosixPath, FileInfo]):
         return cls.from_discovery(name, resource, restrict=restrict)
 
 
-class Repository(dict[PurePosixPath, FileInfo]):
+def normalize(path: str | PurePosixPath) -> str:
+    """Same as `str(PurePosixPath(path))`, without creating the path.
+
+    Python 3.12 never frees the parts of the paths it has seen: with the URLs
+    of the requests, the memory would grow forever.
+    """
+    if not isinstance(path, str):
+        return str(path)
+    root = path[:len(path) - len(path.lstrip("/"))]
+    if len(root) > 2:
+        root = "/"
+    parts = [part for part in path.split("/") if part and part != "."]
+    return (root + "/".join(parts)) or "."
+
+
+class Repository(MutableMapping[PurePosixPath, FileInfo]):
+    """The files of several stores, found by the path of their URL.
+    """
+    _files: dict[str, tuple[PurePosixPath, FileInfo]]
+
+    def __init__(self, files: Mapping[PurePosixPath, FileInfo] | None = None):
+        self._files = {}
+        if files is not None:
+            self.update(files)
+
+    def __getitem__(self, path: str | PurePosixPath) -> FileInfo:
+        return self._files[normalize(path)][1]
+
+    def __setitem__(self, path: str | PurePosixPath, info: FileInfo) -> None:
+        self._files[normalize(path)] = (PurePosixPath(path), info)
+
+    def __delitem__(self, path: str | PurePosixPath) -> None:
+        del self._files[normalize(path)]
+
+    def __iter__(self) -> Iterator[PurePosixPath]:
+        return (path for path, _ in self._files.values())
+
+    def __len__(self) -> int:
+        return len(self._files)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({dict(self)!r})"
+
+    def __or__(self, other: "Repository") -> Self:
+        if not isinstance(other, Repository):
+            return NotImplemented
+        new = self.__class__(self)
+        new.update(other)
+        return new
+
+    def __ior__(self, other: "Repository") -> Self:
+        if not isinstance(other, Repository):
+            return NotImplemented
+        self.update(other)
+        return self
 
     def add(self, filestore: Filestore) -> None:
-        self |= filestore
+        self.update(filestore)
 
     def match(self, path: str | PurePosixPath) -> FileInfo:
-        path = PurePosixPath(path)
-        if (info := self.get(path)) is not None:
-            return info
-        raise KeyError(path)
+        """Return the file of this path, or raise a `KeyError`."""
+        return self[path]

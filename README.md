@@ -141,6 +141,9 @@ discovered can be served**: use `restrict` to choose them, as in
 directories whose name starts with a dot are left out, but `add` accepts them.
 For files that are served without being bound, a `Filestore` is enough.
 
+Two repositories can be merged with `|` or `|=`. If both have a file for the same
+path, the one of the right repository is used.
+
 ## What it costs
 
 The disk is read when a library is created, and when a file is bound: for the
